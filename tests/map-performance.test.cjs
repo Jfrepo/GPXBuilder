@@ -26,3 +26,26 @@ test('Save state follows notes, rename, geometry edit, undo/redo, save, import a
 test('repeated zoom/pan keeps selected point and GPX export intact, including point styling after visibility returns',async t=>{
  const {page:p,errors}=await fixture(browser,t);const r=await p.evaluate(async()=>{map.setZoom(14,{animate:false});selectPoint(0,5);const selected=JSON.stringify(state.selection),gpx=buildGpx(state.current),library=JSON.stringify(state.library),data=dataLayers[0];const features=[...data.fs];const selectedFeature=features.find(f=>f.getProperty('kind')==='point'&&f.getProperty('radius')===8);for(let i=0;i<8;i++){map.setZoom(i%2?14:13,{animate:false});map.panBy([i%2?5:-5,0],{animate:false});await new Promise(requestAnimationFrame);}return {selection:JSON.stringify(state.selection)===selected,export:buildGpx(state.current)===gpx,library:JSON.stringify(state.library)===library,selectedFeature:!!selectedFeature&&data.fs.has(selectedFeature),radius:selectedFeature?.getProperty('radius')}});assert.deepEqual(r,{selection:true,export:true,library:true,selectedFeature:true,radius:8});assert.deepEqual(errors,[]);
 });
+
+
+test('continuous panning coalesces basemap sync without cancelling pending frames or changing GPX',async t=>{
+ const {page:p,errors}=await fixture(browser,t);
+ const r=await p.evaluate(async()=>{
+  const before=buildGpx(state.current);
+  const originalCancel=window.cancelAnimationFrame;
+  let cancelled=0;
+  window.cancelAnimationFrame=function(id){cancelled++;return originalCancel.call(window,id)};
+  try{
+   // An uninterrupted burst of Leaflet move events should not perpetually postpone Google.
+   map.panBy([25,0],{animate:false});
+   for(let i=0;i<120;i++)map.fire('move');
+   await new Promise(requestAnimationFrame);
+   const a=map.getCenter(),b=__mancardoGoogleMap.getCenter();
+   return {cancelled,aligned:Math.abs(a.lat-b.lat())<1e-6&&Math.abs(a.lng-b.lng())<1e-6,unchanged:before===buildGpx(state.current)};
+  }finally{window.cancelAnimationFrame=originalCancel}
+ });
+ assert.equal(r.cancelled,0,'map movement must not cancel and reschedule the pending sync frame');
+ assert.equal(r.aligned,true);
+ assert.equal(r.unchanged,true);
+ assert.deepEqual(errors,[]);
+});
