@@ -132,7 +132,9 @@ const GOOGLE_PREVIEW_FEATURE = String.raw`
       },650);
     }
     function sync(center,zoom){var c=center||map.getCenter();var z=zoom==null?map.getZoom():zoom;var g=googleMap.getCenter();if(!g||Math.abs(g.lat()-c.lat)>0.000001||Math.abs(g.lng()-c.lng)>0.000001)googleMap.setCenter({lat:c.lat,lng:c.lng});if(googleMap.getZoom()!==z)googleMap.setZoom(z);}
-    var frame=null;function queueSync(){if(frame)cancelAnimationFrame(frame);frame=requestAnimationFrame(function(){frame=null;sync();});}
+    // Coalesce high-frequency Leaflet move events into one Google update per frame.
+    // Cancelling and re-requesting on every pan event can starve rendering under load.
+    var frame=null;function queueSync(){if(frame!==null)return;frame=requestAnimationFrame(function(){frame=null;sync();});}
     function setType(type){if(!buttons[type])type='roadmap';hideLeafletBase();googleMap.setMapTypeId(type);Object.keys(buttons).forEach(function(k){buttons[k].classList.toggle('on',k===type);});try{localStorage.setItem('mancardo_google_map_type_v1',type);}catch(e){}queueSync();}
 
     els.layerStreetsBtn.onclick=function(){setType('roadmap');};
